@@ -1,0 +1,18 @@
+{
+  "cases": [
+    {
+      "tool": "list_catalog_items",
+      "input": {
+        "limit": 1
+      },
+      "output": {
+        "items": [
+          {
+            "id": "demo-item",
+            "available": "yes"
+          }
+        ]
+      }
+    }
+  ]
+}

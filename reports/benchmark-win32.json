@@ -1,0 +1,14 @@
+{
+  "platform": "win32",
+  "node": "v22.11.0",
+  "casesPerRound": 10000,
+  "repetitions": 5,
+  "milliseconds": [
+    11.75,
+    11.81,
+    12.09,
+    13.62,
+    14.28
+  ],
+  "medianMs": 12.09
+}

@@ -1,0 +1,16 @@
+{
+    "name":  "webmcp-contract-check",
+    "version":  "0.1.0",
+    "private":  true,
+    "license":  "MIT",
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22.11.0"
+                },
+    "scripts":  {
+                    "check":  "node --experimental-strip-types --disable-warning=ExperimentalWarning src/cli.ts",
+                    "test":  "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/contracts.test.ts test/cli.test.ts",
+                    "capture":  "node --experimental-strip-types --disable-warning=ExperimentalWarning src/capture-demo.ts",
+                    "bench":  "node --experimental-strip-types --disable-warning=ExperimentalWarning test/benchmark.ts"
+                }
+}
