@@ -1,0 +1,73 @@
+name: Native browser compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/browser-compat.yml
+      - demo/**
+      - fixtures/**
+      - src/**
+
+permissions:
+  contents: read
+
+jobs:
+  webmcp:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        chrome: [159.0.8154.33, 160.0.8194.0]
+    env:
+      CFT_VERSION: ${{ matrix.chrome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Download the pinned Chrome for Testing build
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'chrome-for-testing.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'chrome-for-testing'
+          $url = "https://storage.googleapis.com/chrome-for-testing-public/$env:CFT_VERSION/win64/chrome-win64.zip"
+          curl.exe --fail --silent --show-error --location --connect-timeout 15 --max-time 180 --retry 2 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download Chrome for Testing' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          $chrome = Join-Path $destination 'chrome-win64/chrome.exe'
+          $version = (Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion
+          if ($version -ne $env:CFT_VERSION) { throw "Unexpected Chrome version: $version" }
+          "CFT_EXECUTABLE=$chrome" | Add-Content -LiteralPath $env:GITHUB_ENV
+      - name: Check browser discovery, calls and native output schema
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $nodeFlags = @('--experimental-strip-types', '--disable-warning=ExperimentalWarning')
+          $baseline = 'fixtures/baseline.json'
+          $passingPath = Join-Path $env:RUNNER_TEMP 'webmcp-passing.json'
+          $failurePath = Join-Path $env:RUNNER_TEMP 'webmcp-regression.json'
+
+          $capture = & node @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE
+          if ($LASTEXITCODE -ne 0) { throw 'Native passing capture failed' }
+          $capture | Set-Content -LiteralPath $passingPath -Encoding utf8
+          Write-Host ($capture -join "`n")
+
+          node @nodeFlags src/cli.ts gate $baseline $passingPath
+          if ($LASTEXITCODE -ne 0) { throw 'Native schema or call differs from the baseline' }
+
+          $regression = & node @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE --regression
+          if ($LASTEXITCODE -ne 0) { throw 'Native regression capture failed' }
+          $regression | Set-Content -LiteralPath $failurePath -Encoding utf8
+
+          $report = & node @nodeFlags src/cli.ts verify $baseline $failurePath
+          if ($LASTEXITCODE -ne 1) { throw 'Expected the contract checker to reject the regression' }
+          Write-Host ($report -join "`n")
+          $findings = ($report -join "`n" | ConvertFrom-Json).findings
+          if ($findings.Count -ne 1 -or $findings[0].path -ne '$/cases/0/output/items/0/available' -or $findings[0].message -ne 'expected boolean') {
+            throw 'The regression was not reported at the expected output field'
+          }
