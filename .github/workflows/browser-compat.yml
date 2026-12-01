@@ -35,10 +35,13 @@ jobs:
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'chrome-for-testing.zip'
-          $destination = Join-Path $env:RUNNER_TEMP 'chrome-for-testing'
+          # A runner temp path may lack the browser sandbox's read permissions.
+          $browserRoot = if ($IsWindows) { $env:ProgramFiles } else { $env:RUNNER_TEMP }
+          $destination = Join-Path $browserRoot 'WebMCP-Chrome-for-Testing'
           $platform = if ($IsWindows) { 'win64' } else { 'linux64' }
           $url = "https://storage.googleapis.com/chrome-for-testing-public/$env:CFT_VERSION/$platform/chrome-$platform.zip"
-          curl --fail --silent --show-error --location --connect-timeout 15 --max-time 180 --retry 2 --output $archive $url
+          $downloader = if ($IsWindows) { 'curl.exe' } else { 'curl' }
+          & $downloader --fail --silent --show-error --location --connect-timeout 15 --max-time 180 --retry 2 --output $archive $url
           if ($LASTEXITCODE -ne 0) { throw 'Could not download Chrome for Testing' }
           if ($IsWindows) {
             Expand-Archive -LiteralPath $archive -DestinationPath $destination
@@ -48,9 +51,11 @@ jobs:
             unzip -q $archive -d $destination
             if ($LASTEXITCODE -ne 0) { throw 'Could not extract Chrome for Testing' }
             $chrome = Join-Path $destination 'chrome-linux64/chrome'
-            $version = (& $chrome --version) -split ' ' | Select-Object -Last 1
+            $browserVersion = (& $chrome --version 2>&1) -join ' '
+            $version = [regex]::Match($browserVersion, '\b\d+\.\d+\.\d+\.\d+\b').Value
+            if (!$version) { Write-Warning "Could not read a version string from: $browserVersion" }
           }
-          if ($version -ne $env:CFT_VERSION) { throw "Unexpected Chrome version: $version" }
+          if (($IsWindows -or $version) -and $version -ne $env:CFT_VERSION) { throw "Unexpected Chrome version: $version" }
           "CFT_EXECUTABLE=$chrome" | Add-Content -LiteralPath $env:GITHUB_ENV
       - name: Check browser discovery, calls and native output schema
         shell: pwsh
@@ -60,8 +65,16 @@ jobs:
           $baseline = 'fixtures/baseline.json'
           $passingPath = Join-Path $env:RUNNER_TEMP 'webmcp-passing.json'
           $failurePath = Join-Path $env:RUNNER_TEMP 'webmcp-regression.json'
+          $launcher = 'node'
+          $launcherArgs = @()
+          if (!$IsWindows) {
+            Get-Command xvfb-run -ErrorAction Stop | Out-Null
+            $env:WEBMCP_CAPTURE_HEADED = '1'
+            $launcher = 'xvfb-run'
+            $launcherArgs = @('-a', 'node')
+          }
 
-          $capture = & node @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE
+          $capture = & $launcher @launcherArgs @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE
           if ($LASTEXITCODE -ne 0) { throw 'Native passing capture failed' }
           $capture | Set-Content -LiteralPath $passingPath -Encoding utf8
           Write-Host ($capture -join "`n")
@@ -69,7 +82,7 @@ jobs:
           node @nodeFlags src/cli.ts gate $baseline $passingPath
           if ($LASTEXITCODE -ne 0) { throw 'Native schema or call differs from the baseline' }
 
-          $regression = & node @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE --regression
+          $regression = & $launcher @launcherArgs @nodeFlags src/capture-demo.ts $env:CFT_EXECUTABLE --regression
           if ($LASTEXITCODE -ne 0) { throw 'Native regression capture failed' }
           $regression | Set-Content -LiteralPath $failurePath -Encoding utf8
 

@@ -80,7 +80,8 @@ async function main() {
     if (variant) url.searchParams.set('regression', '1');
 
     child = spawn(executable, [
-      '--headless', '--disable-background-networking', '--no-first-run', '--no-proxy-server',
+      ...(process.env.WEBMCP_CAPTURE_HEADED === '1' ? [] : ['--headless']),
+      '--disable-background-networking', '--no-first-run', '--no-proxy-server',
       '--no-default-browser-check', '--enable-features=WebMCP,WebMCPTesting',
       '--enable-logging=stderr',
       '--user-data-dir=' + profile, url.href,
