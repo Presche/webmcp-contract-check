@@ -93,3 +93,5 @@ jobs:
           if ($findings.Count -ne 1 -or $findings[0].path -ne '$/cases/0/output/items/0/available' -or $findings[0].message -ne 'expected boolean') {
             throw 'The regression was not reported at the expected output field'
           }
+          # The intentional failure above is a successful regression assertion.
+          exit 0

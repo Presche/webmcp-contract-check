@@ -63,5 +63,6 @@ Chrome documented native `outputSchema` support from version 159 in its [Novembe
 ## Verified on December 1, 2026
 
 - Edge 158.0.4370.45 registered, discovered and executed the native demo tool in the original run. It returned a serialized JSON value and exposed no output schema. The known-good call passed and the deliberately changed output failed at the nested boolean field. A later headless launch timed out in the current workspace. The [saved captures](reports) remain usable for replay.
-- Chrome 158.0.8127.88 exited with native status `0x80000003`, including on a blank headless page. Chrome 159 and 160 are pending native verification.
+- The local Chrome 158.0.8127.88 headless launch exited with native status `0x80000003`, including on a blank page.
+- Chrome for Testing 159.0.8154.33 and 160.0.8194.0 registered, discovered and executed the demo tool with a native output schema on both Windows and Ubuntu GitHub Actions runners. Each valid capture passed `gate`. Each deliberately invalid result was reported at `$/cases/0/output/items/0/available`. The [browser compatibility workflow](.github/workflows/browser-compat.yml) reproduces the test using headless Chrome on Windows and Chrome under Xvfb on Ubuntu. These tests use browser testing feature flags.
 - Run `npm run --silent bench` to measure offline validation of 10,000 repeated fixture cases over five rounds. The measurement excludes browser startup, file parsing and network time. See the [original Windows sample](reports/benchmark-win32.json).
