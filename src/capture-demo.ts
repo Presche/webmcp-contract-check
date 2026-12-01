@@ -29,12 +29,14 @@ async function main() {
 
   // The fixture reports when its asynchronous native calls have actually returned.
   const runId = randomUUID();
+  const observedRequests = new Set<string>();
   let publish: (value: Capture) => void = () => {};
   const captured = new Promise<Capture>(resolve => { publish = resolve; });
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (req.method === 'POST' && url.pathname === '/result' && url.searchParams.get('id') === runId) {
+        observedRequests.add('POST /result');
         let body = '';
         for await (const chunk of req) {
           body += chunk;
@@ -54,6 +56,7 @@ async function main() {
         return;
       }
       const [file, type] = resource;
+      observedRequests.add('GET ' + url.pathname);
       const body = await readFile(join(root, file));
       res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
       res.end(body);
@@ -77,11 +80,17 @@ async function main() {
     if (variant) url.searchParams.set('regression', '1');
 
     child = spawn(executable, [
-      '--headless', '--disable-background-networking', '--no-first-run',
+      '--headless', '--disable-background-networking', '--no-first-run', '--no-proxy-server',
       '--no-default-browser-check', '--enable-features=WebMCP,WebMCPTesting',
+      '--enable-logging=stderr',
       '--user-data-dir=' + profile, url.href,
-    ], { windowsHide: true, stdio: 'ignore' });
+    ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     const browserProcess = child;
+    let browserLog = '';
+    browserProcess.stderr?.setEncoding('utf8');
+    browserProcess.stderr?.on('data', chunk => {
+      browserLog = (browserLog + chunk).slice(-8_000);
+    });
     closed = new Promise<void>(resolve => browserProcess.once('close', () => resolve()));
     const exited = new Promise<never>((_, reject) => {
       browserProcess.once('error', reject);
@@ -92,7 +101,11 @@ async function main() {
     const timedOut = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('Timed out waiting for the native browser fixture')), 20_000);
     });
-    const capture = await Promise.race([captured, exited, timedOut]);
+    const capture = await Promise.race([captured, exited, timedOut]).catch((error: Error) => {
+      const requests = [...observedRequests].join(', ') || 'none';
+      const details = browserLog.trim() ? '\nBrowser stderr:\n' + browserLog.trim() : '';
+      throw new Error(error.message + '\nFixture requests: ' + requests + details, { cause: error });
+    });
     if (capture.status !== 'ok') throw new Error(capture.message ?? 'Invalid capture from the browser fixture');
     process.stdout.write(JSON.stringify(capture, null, 2) + '\n');
   } finally {

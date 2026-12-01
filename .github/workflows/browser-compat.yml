@@ -15,11 +15,12 @@ permissions:
 
 jobs:
   webmcp:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, ubuntu-22.04]
         chrome: [159.0.8154.33, 160.0.8194.0]
     env:
       CFT_VERSION: ${{ matrix.chrome }}
@@ -35,12 +36,20 @@ jobs:
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'chrome-for-testing.zip'
           $destination = Join-Path $env:RUNNER_TEMP 'chrome-for-testing'
-          $url = "https://storage.googleapis.com/chrome-for-testing-public/$env:CFT_VERSION/win64/chrome-win64.zip"
-          curl.exe --fail --silent --show-error --location --connect-timeout 15 --max-time 180 --retry 2 --output $archive $url
+          $platform = if ($IsWindows) { 'win64' } else { 'linux64' }
+          $url = "https://storage.googleapis.com/chrome-for-testing-public/$env:CFT_VERSION/$platform/chrome-$platform.zip"
+          curl --fail --silent --show-error --location --connect-timeout 15 --max-time 180 --retry 2 --output $archive $url
           if ($LASTEXITCODE -ne 0) { throw 'Could not download Chrome for Testing' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $destination
-          $chrome = Join-Path $destination 'chrome-win64/chrome.exe'
-          $version = (Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion
+          if ($IsWindows) {
+            Expand-Archive -LiteralPath $archive -DestinationPath $destination
+            $chrome = Join-Path $destination 'chrome-win64/chrome.exe'
+            $version = (Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion
+          } else {
+            unzip -q $archive -d $destination
+            if ($LASTEXITCODE -ne 0) { throw 'Could not extract Chrome for Testing' }
+            $chrome = Join-Path $destination 'chrome-linux64/chrome'
+            $version = (& $chrome --version) -split ' ' | Select-Object -Last 1
+          }
           if ($version -ne $env:CFT_VERSION) { throw "Unexpected Chrome version: $version" }
           "CFT_EXECUTABLE=$chrome" | Add-Content -LiteralPath $env:GITHUB_ENV
       - name: Check browser discovery, calls and native output schema
