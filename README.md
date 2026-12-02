@@ -1,5 +1,7 @@
 # WebMCP Contract Check
 
+English · [简体中文](README.zh-CN.md)
+
 Catch WebMCP tool regressions in CI. Compare a browser's tool registry with a checked-in baseline, then validate recorded calls against the expected inputs and outputs. Missing tools, changed schemas and malformed results produce JSON findings and a failing exit code. Requires Node.js 22.11 or later and has no npm dependencies.
 
 ## Run the offline demo
